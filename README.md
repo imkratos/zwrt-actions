@@ -14,4 +14,17 @@
 - `all_kmods` 默认关闭。开启后，当次构建的内核模块和索引会随固件一起发布。
 - 构建成功后，在 **Releases** 下载对应设备 ID 的 `*-squashfs-sysupgrade.bin`、`*-initramfs.itb` 和 `sha256sums`。
 
-在 [机型配置](configs/zte-zx279133.config) 中增减插件。配置默认启用 NPU SQM、固件在线升级、Prism 和 ZMesh 主控及其 LuCI 界面。G7615A 的持久化刷写需要 Syzygy U-Boot，刷机前请查阅 [ZWRT 刷机说明](https://github.com/fxfall/ZWRT/blob/next/docs/flashing/README.md)。
+## 默认启用的插件和组件
+
+三个机型共用以下软件包配置，可在 [机型配置](configs/zte-zx279133.config) 中调整。
+
+| 软件包 | 用途 |
+| --- | --- |
+| `luci-app-zte-sqm` | 在 LuCI 中管理中兴 NPU 的智能队列和限速。 |
+| `luci-app-fwupdate` | 在 LuCI 中在线升级固件。 |
+| `luci-app-prism` | 在 LuCI 中配置 Prism 策略分流。 |
+| `zmeshd` | ZMesh 主控服务，负责 Mesh 组网和节点管理。 |
+| `luci-app-zmesh` | 在 LuCI 中查看和管理 ZMesh 节点。 |
+| `firewall4` | 基础防火墙组件，使用 nftables 处理防火墙规则。 |
+
+G7615A 的持久化刷写需要 Syzygy U-Boot，刷机前请查阅 [ZWRT 刷机说明](https://github.com/fxfall/ZWRT/blob/next/docs/flashing/README.md)。
