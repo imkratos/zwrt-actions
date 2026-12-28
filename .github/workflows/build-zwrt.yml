@@ -1,0 +1,147 @@
+name: Build ZWRT Firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_ccache:
+        description: 启用 ccache 和源码下载缓存
+        type: boolean
+        default: true
+      all_kmods:
+        description: 编译并打包全部 kmod
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: file_macro,locale,time_macros
+      CCACHE_MAXSIZE: 4G
+      CONFIG_FILE: configs/zte-zx279133.config
+      ENABLE_CCACHE: ${{ inputs.enable_ccache }}
+      ALL_KMODS: ${{ inputs.all_kmods }}
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout build configuration
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift
+          sudo apt-get clean
+          df -h .
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
+            gcc-multilib g++-multilib git gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip-full patch \
+            pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time \
+            uglifyjs upx-ucl unzip wget xmlto xsltproc xxd xz-utils zlib1g-dev zstd
+
+      - name: Clone ZWRT next
+        id: zwrt
+        run: |
+          git clone --depth=1 --branch next https://github.com/fxfall/ZWRT.git zwrt
+          sha=$(git -C zwrt rev-parse HEAD)
+          date=$(TZ=Asia/Shanghai date +%Y%m%d)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=zwrt-${date}-${sha:0:10}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore compiler and download caches
+        if: ${{ inputs.enable_ccache }}
+        uses: actions/cache@v5
+        with:
+          path: |
+            zwrt/.ccache
+            zwrt/dl
+          key: zwrt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('configs/zte-zx279133.config') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            zwrt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('configs/zte-zx279133.config') }}-
+            zwrt-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install feeds and apply configuration
+        working-directory: zwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          cp "../$CONFIG_FILE" .config
+          if [[ "$ENABLE_CCACHE" == true ]]; then
+            printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
+          fi
+          if [[ "$ALL_KMODS" == true ]]; then
+            echo 'CONFIG_ALL_KMODS=y' >> .config
+          fi
+          grep '^CONFIG_.*=y$' .config > "$RUNNER_TEMP/zwrt-enabled.config"
+          make defconfig
+          while IFS= read -r option; do
+            if ! grep -Fxq "$option" .config; then
+              echo "::error::make defconfig dropped $option"
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/zwrt-enabled.config"
+
+      - name: Download sources
+        working-directory: zwrt
+        run: make download -j"$(nproc)"
+
+      - name: Build firmware
+        working-directory: zwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+          if [[ "$ENABLE_CCACHE" == true ]]; then
+            CCACHE_DIR="$PWD/.ccache" ccache --show-stats
+          fi
+
+      - name: Collect and verify firmware
+        run: |
+          target=zwrt/bin/targets/zte/zx279133
+          shopt -s nullglob
+          while IFS= read -r profile; do
+            for suffix in squashfs-sysupgrade.bin initramfs.itb; do
+              images=("$target"/*-"$profile"-"$suffix")
+              if (( ${#images[@]} != 1 )) || [[ ! -s "${images[0]}" ]]; then
+                echo "::error::Expected one non-empty $suffix image for $profile"
+                exit 1
+              fi
+            done
+          done < <(sed -n 's/^CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_\(.*\)=y$/\1/p' "$CONFIG_FILE")
+
+          mkdir -p release
+          find "$target" -maxdepth 1 -type f -exec cp -t release/ -- {} +
+          if [[ "$ALL_KMODS" == true ]]; then
+            test -s "$target/packages/packages.adb"
+            tar -C "$target" -cf - packages | zstd -T0 -9 -o release/zwrt-kmods-packages.tar.zst
+          fi
+          ls -lh release/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.zwrt.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ZWRT ${{ steps.zwrt.outputs.tag }}
+          body: |
+            Models: ZTE F7005MV3, G7615AV5, G7615
+            Source: https://github.com/fxfall/ZWRT/commit/${{ steps.zwrt.outputs.sha }}
+            Config: `configs/zte-zx279133.config`
+          files: release/*
+          fail_on_unmatched_files: true
