@@ -98,6 +98,10 @@ jobs:
               exit 1
             fi
           done < "$RUNNER_TEMP/zwrt-enabled.config"
+          if grep -Fxq 'CONFIG_PACKAGE_firewall=y' .config; then
+            echo '::error::make defconfig enabled firewall (fw3) in the shared root filesystem'
+            exit 1
+          fi
 
       - name: Download sources
         working-directory: zwrt
