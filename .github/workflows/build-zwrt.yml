@@ -1,6 +1,8 @@
 name: Build ZWRT Firmware
 
 on:
+  schedule:
+    - cron: '7 11 * * *' # 11:07 Asia/Shanghai
   workflow_dispatch:
     inputs:
       enable_ccache:
@@ -24,7 +26,7 @@ jobs:
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
       CCACHE_MAXSIZE: 4G
       CONFIG_FILE: configs/zte-zx279133.config
-      ENABLE_CCACHE: ${{ inputs.enable_ccache }}
+      ENABLE_CCACHE: ${{ github.event_name == 'schedule' || inputs.enable_ccache }}
       ALL_KMODS: ${{ inputs.all_kmods }}
 
     defaults:
@@ -67,7 +69,7 @@ jobs:
           echo "tag=zwrt-${date}-${sha:0:10}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
 
       - name: Restore compiler and download caches
-        if: ${{ inputs.enable_ccache }}
+        if: ${{ env.ENABLE_CCACHE == 'true' }}
         uses: actions/cache@v5
         with:
           path: |
