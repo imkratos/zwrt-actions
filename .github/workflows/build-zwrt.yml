@@ -140,7 +140,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ZWRT ${{ steps.zwrt.outputs.tag }}
           body: |
-            Models: ZTE F7005MV3, G7615AV5, G7615
+            Models: ZTE F7005MV3, G7615AV5, G7615A
             Source: https://github.com/fxfall/ZWRT/commit/${{ steps.zwrt.outputs.sha }}
             Config: `configs/zte-zx279133.config`
           files: release/*
