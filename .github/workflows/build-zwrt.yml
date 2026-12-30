@@ -39,6 +39,30 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Checkout Dae Universe package feed
+        uses: actions/checkout@v6
+        with:
+          repository: daeuniverse/openwrt-packages
+          ref: dc6714316c6a56522da8395e6c18e6122541954e
+          path: daeuniverse-feed
+          persist-credentials: false
+
+      - name: Checkout honk sources
+        uses: actions/checkout@v6
+        with:
+          repository: daeuniverse/honk
+          ref: a0d602b353ab565babcc724d18dbaa9d49783c53 # v0.1.0-beta.8
+          path: daeuniverse-feed/honk/src
+          persist-credentials: false
+
+      - name: Checkout MaoFan packages
+        uses: actions/checkout@v6
+        with:
+          repository: huladabang/luci-theme-maofan
+          ref: a919f4376efcd5f7974105e0faa5c99c0899cd62 # v1.3.6
+          path: maofan
+          persist-credentials: false
+
       - name: Free runner disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift
@@ -52,12 +76,31 @@ jobs:
             ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
             gcc-multilib g++-multilib git gperf haveged help2man intltool \
-            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            lib32gcc-s1 libbpf-dev libc6-dev-i386 libclang-dev libelf-dev libglib2.0-dev \
+            libgmp3-dev libltdl-dev \
             libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
             libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip-full patch \
             pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools \
             qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time \
             uglifyjs upx-ucl unzip wget xmlto xsltproc xxd xz-utils zlib1g-dev zstd
+
+      - name: Install honk toolchains
+        working-directory: daeuniverse-feed/honk/src
+        run: |
+          stable=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
+          nightly=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' crates/honk-ebpf/rust-toolchain.toml)
+          rustup toolchain install "$stable" --profile minimal \
+            --component rustfmt --component clippy --target aarch64-unknown-linux-musl
+          rustup toolchain install "$nightly" --profile minimal \
+            --component rust-src --component llvm-tools
+
+          source .github/ci/pins.env
+          archive="$RUNNER_TEMP/bpf-linker.tar.zst"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/aya-rs/bpf-linker/releases/download/v${BPF_LINKER_VERSION}/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+          echo "${BPF_LINKER_SHA256}  $archive" | sha256sum -c -
+          tar --zstd -xf "$archive" -C "${CARGO_HOME:-$HOME/.cargo}/bin" bpf-linker
+          bpf-linker --version
 
       - name: Clone ZWRT next
         id: zwrt
@@ -85,6 +128,14 @@ jobs:
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          cp feeds.conf.default feeds.conf
+          printf 'src-link daeuniverse %s/daeuniverse-feed\n' "$GITHUB_WORKSPACE" >> feeds.conf
+          ./scripts/feeds update daeuniverse
+          ./scripts/feeds install -p daeuniverse vmlinux-btf-builtin honk luci-app-honk
+          cp -R ../maofan/packages package/maofan
+          theme_defaults=target/linux/zte/zx279133/base-files/etc/uci-defaults/99-zx279133-theme
+          test -f "$theme_defaults"
+          install -m 0755 "../configs/${theme_defaults##*/}" "$theme_defaults"
           cp "../$CONFIG_FILE" .config
           if [[ "$ENABLE_CCACHE" == true ]]; then
             printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
@@ -102,6 +153,10 @@ jobs:
           done < "$RUNNER_TEMP/zwrt-enabled.config"
           if grep -Fxq 'CONFIG_PACKAGE_firewall=y' .config; then
             echo '::error::make defconfig enabled firewall (fw3) in the shared root filesystem'
+            exit 1
+          fi
+          if grep -Eq '^CONFIG_PACKAGE_vmlinux-btf=[ym]$' .config; then
+            echo '::error::ZWRT must use its own kernel BTF'
             exit 1
           fi
 
@@ -131,6 +186,20 @@ jobs:
             done
           done < <(sed -n 's/^CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_\(.*\)=y$/\1/p' "$CONFIG_FILE")
 
+          manifests=("$target"/*.manifest)
+          if (( ${#manifests[@]} == 0 )); then
+            echo '::error::No firmware package manifests found'
+            exit 1
+          fi
+          for manifest in "${manifests[@]}"; do
+            for package in honk luci-app-honk luci-theme-maofan luci-app-maofan maofan-data maofan-stun nlbwmon; do
+              if ! grep -q "^$package - " "$manifest"; then
+                echo "::error::$package is missing from $manifest"
+                exit 1
+              fi
+            done
+          done
+
           mkdir -p release
           find "$target" -maxdepth 1 -type f -exec cp -t release/ -- {} +
           if [[ "$ALL_KMODS" == true ]]; then
@@ -146,7 +215,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ZWRT ${{ steps.zwrt.outputs.tag }}
           body: |
-            Models: ZTE F7005MV3, G7615AV5, G7615A
+            Models: ZTE F7005MV3, F7615MV30, G7615AV5, G7615A
             Source: https://github.com/fxfall/ZWRT/commit/${{ steps.zwrt.outputs.sha }}
             Config: `configs/zte-zx279133.config`
           files: release/*
