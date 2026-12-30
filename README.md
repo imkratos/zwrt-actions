@@ -20,11 +20,15 @@
 
 | 软件包 | 用途 |
 | --- | --- |
+| `firewall4` | 基础防火墙组件，使用 nftables 处理防火墙规则。 |
 | `luci-app-zte-sqm` | 在 LuCI 中管理中兴 NPU 的智能队列和限速。 |
+| `fwupdate` | 固件升级后端，从 GitHub Releases 检查并安装与当前机型匹配的固件。 |
 | `luci-app-fwupdate` | 在 LuCI 中在线升级固件。 |
 | `luci-app-prism` | 在 LuCI 中配置 Prism 策略分流。 |
 | `zmeshd` | ZMesh 主控服务，负责 Mesh 组网和节点管理。 |
 | `luci-app-zmesh` | 在 LuCI 中查看和管理 ZMesh 节点。 |
-| `firewall4` | 基础防火墙组件，使用 nftables 处理防火墙规则。 |
+| `zte-audit` | 借助中兴 NPU 审计 DNS、HTTP、TLS 等应用层网络活动。 |
+| `luci-app-zte-audit` | 在 LuCI 中查看和管理中兴 NPU 的网络审计。 |
+| `dae` | 基于 eBPF 的透明代理，支持按规则分流。 |
 
 G7615A 的持久化刷写需要 Syzygy U-Boot，刷机前请查阅 [ZWRT 刷机说明](https://github.com/fxfall/ZWRT/blob/next/docs/flashing/README.md)。
