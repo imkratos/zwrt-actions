@@ -24,11 +24,11 @@ G7615A 的持久化刷写需要 Syzygy U-Boot，刷机前请查阅 [ZWRT 刷机�
 - `enable_ccache` 默认开启，复用编译缓存和下载的源码包。
 - `all_kmods` 默认关闭。开启后，当次构建的内核模块和索引会打包为 `zwrt-kmods-packages.tar.zst`，随固件一起发布。
 
-构建成功后，在 **Releases** 下载与设备 ID 匹配的 `*-squashfs-sysupgrade.bin` 或 `*-initramfs.itb`，并用 `sha256sums` 校验文件。发布前，工作流会检查四个机型的两种镜像是否齐全，并确认每份软件包清单均包含 `honk` 和 `luci-app-honk`。
+构建成功后，在 **Releases** 下载与设备 ID 匹配的 `*-squashfs-sysupgrade.bin` 或 `*-initramfs.itb`，并用 `sha256sums` 校验文件。发布前，工作流会检查四个机型的两种镜像是否齐全，并逐机型核对 `honk`、`luci-app-honk`、硬件状态插件及其简中语言包。
 
 ## 构建配置选定的软件包
 
-四个机型共用同一份配置。下表列出在 [机型配置](configs/zte-zx279133.config) 中显式启用的软件包，实际预装清单可查看 Release 中的 `*.manifest`。
+四个机型共用同一份 [构建配置](configs/zte-zx279133.config)。下表列出它们共同启用的软件包。实际预装清单可查看 Release 中与镜像设备 ID 对应的 `*-<设备 ID>.manifest`。
 
 | 软件包 | 用途 |
 | --- | --- |
@@ -42,6 +42,17 @@ G7615A 的持久化刷写需要 Syzygy U-Boot，刷机前请查阅 [ZWRT 刷机�
 | `honk` | 基于 eBPF 的透明代理，内嵌 doona Web 管理界面。 |
 | `luci-app-honk` | 在 LuCI 中配置 honk 和管理服务。 |
 | `vmlinux-btf-builtin` | 让 honk 使用固件内核自带的 BTF。 |
+
+## 查看硬件状态
+
+登录 LuCI 后，打开 **状态 → 硬件状态** 查看 CPU 负载、温度、网口流量和 PON 光功率。PON 数据通过 ZWRT 的 `zte-ponctl status-json` 读取。
+
+| 机型 | LuCI 插件 | 简体中文语言包 |
+| --- | --- | --- |
+| F7005MV3、F7615MV30、G7615AV5 | `luci-app-zx279133-hw` | `luci-i18n-zx279133-hw-zh-cn` |
+| G7615A | `luci-app-zx279132-hw` | `luci-i18n-zx279132-hw-zh-cn` |
+
+PON 光口、ZTE SQM 和 CPU 调频的简中包由上游默认配置提供。honk 的 LuCI 翻译由 `luci-i18n-daeuniverse-zh-cn` 提供。
 
 ## 启用 honk
 
