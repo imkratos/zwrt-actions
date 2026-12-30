@@ -55,14 +55,6 @@ jobs:
           path: daeuniverse-feed/honk/src
           persist-credentials: false
 
-      - name: Checkout MaoFan packages
-        uses: actions/checkout@v6
-        with:
-          repository: huladabang/luci-theme-maofan
-          ref: a919f4376efcd5f7974105e0faa5c99c0899cd62 # v1.3.6
-          path: maofan
-          persist-credentials: false
-
       - name: Free runner disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift
@@ -132,10 +124,6 @@ jobs:
           printf 'src-link daeuniverse %s/daeuniverse-feed\n' "$GITHUB_WORKSPACE" >> feeds.conf
           ./scripts/feeds update daeuniverse
           ./scripts/feeds install -p daeuniverse vmlinux-btf-builtin honk luci-app-honk
-          cp -R ../maofan/packages package/maofan
-          theme_defaults=target/linux/zte/zx279133/base-files/etc/uci-defaults/99-zx279133-theme
-          test -f "$theme_defaults"
-          install -m 0755 "../configs/${theme_defaults##*/}" "$theme_defaults"
           cp "../$CONFIG_FILE" .config
           if [[ "$ENABLE_CCACHE" == true ]]; then
             printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
@@ -192,7 +180,7 @@ jobs:
             exit 1
           fi
           for manifest in "${manifests[@]}"; do
-            for package in honk luci-app-honk luci-theme-maofan luci-app-maofan maofan-data maofan-stun nlbwmon; do
+            for package in honk luci-app-honk; do
               if ! grep -q "^$package - " "$manifest"; then
                 echo "::error::$package is missing from $manifest"
                 exit 1
