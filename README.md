@@ -4,7 +4,7 @@
 
 ## 支持的机型
 
-四个机型共用 `zte/zx279133` 构建目标。下载固件时，以表中的设备 ID 匹配文件名。
+工作流从同一个 ZWRT 提交构建 `zte/zx279133` 和 `zte/zx279132`，并将产物发布到同一个 Release。下载固件时，以表中的设备 ID 匹配文件名。
 
 | 机型 | 设备 ID | 镜像文件名中的平台 |
 | --- | --- | --- |
@@ -22,13 +22,13 @@ G7615A 的持久化刷写需要 Syzygy U-Boot，刷机前请查阅 [ZWRT 刷机�
 工作流也会每天北京时间 11:07 定时运行，启用编译和下载缓存。
 
 - `enable_ccache` 默认开启，复用编译缓存和下载的源码包。
-- `all_kmods` 默认关闭。开启后，当次构建的内核模块和索引会打包为 `zwrt-kmods-packages.tar.zst`，随固件一起发布。
+- `all_kmods` 默认关闭。开启后，两个目标的内核模块和索引会随固件发布，ZX279133 对应 `zwrt-kmods-packages.tar.zst`，ZX279132 对应 `zx279132-zwrt-kmods-packages.tar.zst`。
 
-构建成功后，在 **Releases** 下载与设备 ID 匹配的 `*-squashfs-sysupgrade.bin` 或 `*-initramfs.itb`，并用 `sha256sums` 校验文件。发布前，工作流会检查四个机型的两种镜像是否齐全，并逐机型核对 `honk`、`luci-app-honk`、硬件状态插件及其简中语言包。
+构建成功后，在 **Releases** 下载与设备 ID 匹配的 `*-squashfs-sysupgrade.bin` 或 `*-initramfs.itb`。ZX279133 使用 `sha256sums` 校验，ZX279132 使用 `zx279132-sha256sums`。发布前，工作流会检查四个机型的两种镜像是否齐全，并逐机型核对 `honk`、`luci-app-honk`、硬件状态插件及其简中语言包。
 
 ## 构建配置选定的软件包
 
-四个机型共用同一份 [构建配置](configs/zte-zx279133.config)。下表列出它们共同启用的软件包。实际预装清单可查看 Release 中与镜像设备 ID 对应的 `*-<设备 ID>.manifest`。
+两个目标分别使用 [ZX279133 配置](configs/zte-zx279133.config) 和 [ZX279132 配置](configs/zte-zx279132.config)。下表列出它们共同启用的软件包。实际预装清单可查看 Release 中与镜像设备 ID 对应的 `*-<设备 ID>.manifest`。
 
 | 软件包 | 用途 |
 | --- | --- |
