@@ -1,6 +1,6 @@
 # ZWRT 固件构建
 
-按 [ZWRT 编译教程](https://github.com/fxfall/ZWRT/issues/269) 从 `fxfall/ZWRT@next` 构建中兴路由器固件。
+按 [ZWRT 编译教程](https://github.com/fxfall/ZWRT/issues/269) 从 `fxfall/ZWRT@master` 构建中兴路由器固件。
 
 ## 支持的机型
 
@@ -13,7 +13,7 @@
 | G7615AV5 | `zte_g7615av5` | `zx279133` |
 | G7615A | `zte_g7615a` | `zx279132` |
 
-G7615A 的持久化刷写需要 Syzygy U-Boot，刷机前请查阅 [ZWRT 刷机说明](https://github.com/fxfall/ZWRT/blob/next/docs/flashing/README.md)。
+G7615A 的持久化刷写需要 Syzygy U-Boot，刷机前请查阅 [ZWRT 刷机说明](https://github.com/fxfall/ZWRT/blob/master/docs/flashing/README.md)。
 
 ## 构建和下载
 
