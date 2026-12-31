@@ -141,6 +141,7 @@ jobs:
 
       - name: Prepare hardware status integration
         run: |
+          git -C zwrt/package/luci-app-zx279133-hw apply ../../../patches/zx279133-hw-nnp-telemetry.patch
           python3 scripts/adapt-hardware-status.py zwrt/package
           git -C zwrt apply ../patches/per-device-manifests.patch
 

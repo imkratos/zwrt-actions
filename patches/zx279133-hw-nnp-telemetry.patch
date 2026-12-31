@@ -1,0 +1,680 @@
+diff --git a/htdocs/luci-static/resources/view/zx279133-hw/status.js b/htdocs/luci-static/resources/view/zx279133-hw/status.js
+index f018b7f..e1d9eca 100644
+--- a/htdocs/luci-static/resources/view/zx279133-hw/status.js
++++ b/htdocs/luci-static/resources/view/zx279133-hw/status.js
+@@ -309,6 +309,207 @@ function rxBarColorClass(rxDbm) {
+ 	return 'zx133-hw-fill-success';
+ }
+ 
++function nnpCount(value) {
++	return value == null ? '--' : formatCount(value);
++}
++
++function nnpBadge(text, state) {
++	return E('span', { 'class': 'zx133-hw-badge zx133-hw-badge-' + state }, text);
++}
++
++function nnpReadyBadge(np) {
++	if (!np.hw_ready)
++		return nnpBadge(_('Not ready'), 'warning');
++
++	return nnpBadge(_('PPU Ready'), 'success');
++}
++
++function renderNnpKpi(np, prevNp, dtSec) {
++	var previous = {};
++	if (prevNp && prevNp.source === 'nnp') {
++		prevNp.cores.forEach(function(core) {
++			previous[core.id] = core.in_pkts;
++		});
++	}
++
++	var rows = np.cores.map(function(core) {
++		var before = previous[core.id];
++		var rate = dtSec > 0 && before != null && core.in_pkts >= before
++			? formatPps((core.in_pkts - before) / dtSec) : '--';
++
++		return E('div', { 'class': 'zx133-hw-core-row zx133-hw-mono' }, [
++			E('span', { 'class': 'zx133-hw-core-label' }, 'NPU' + core.id),
++			E('strong', {}, rate)
++		]);
++	});
++
++	return E('div', { 'class': 'zx133-hw-card' }, [
++		E('div', { 'class': 'zx133-hw-card-top' }, [
++			E('span', {}, _('NPU Cores & Flow Offload')),
++			nnpReadyBadge(np)
++		]),
++		E('div', { 'class': 'zx133-hw-kpi-val zx133-hw-mono' },
++			rows.length ? _('%d PPU cores').format(rows.length) : _('No NPU core data')),
++		E('div', { 'class': 'zx133-hw-core-grid' }, rows),
++		E('div', { 'class': 'zx133-hw-muted' },
++			_('Active flows: IPv4 %s · IPv6 %s').format(nnpCount(np.flows_v4), nnpCount(np.flows_v6)))
++	]);
++}
++
++function nnpDetailCard(label, value, details) {
++	return E('div', { 'class': 'zx133-hw-pp-card' }, [
++		E('div', { 'class': 'zx133-hw-muted' }, label),
++		E('div', { 'class': 'zx133-hw-pp-val zx133-hw-mono' }, value),
++		E('div', { 'class': 'zx133-hw-muted zx133-hw-mono' }, details)
++	]);
++}
++
++function renderNnpDetails(np) {
++	var flowBadge = np.enabled === true ? nnpBadge(_('Enabled'), 'success') :
++		np.enabled === false ? nnpBadge(_('Disabled'), 'muted') : nnpBadge(_('Unavailable'), 'muted');
++
++	return E('div', { 'class': 'zx133-hw-pp-box' }, [
++		E('div', { 'class': 'zx133-hw-pp-head' }, [
++			E('span', { 'class': 'zx133-hw-pp-title' }, _('NP Hardware Flow Offload')),
++			E('div', { 'class': 'zx133-hw-pp-badges' }, [nnpReadyBadge(np), flowBadge])
++		]),
++		E('div', { 'class': 'zx133-hw-pp-grid' }, [
++			nnpDetailCard(_('Active hardware flows'),
++				_('IPv4 %s · IPv6 %s').format(nnpCount(np.flows_v4), nnpCount(np.flows_v6)),
++				_('SMMU errors: %s').format(nnpCount(np.smmu_errors))),
++			nnpDetailCard('SE_STAT', np.stat_bytes == null ? '--' : formatBytes(np.stat_bytes),
++				_('Packets %s · Groups %s · Errors %s').format(
++					nnpCount(np.stat_pkts), nnpCount(np.stat_groups), nnpCount(np.stat_errors))),
++			nnpDetailCard(_('PPU Microcode'), np.fw_loaded ? _('Loaded') : _('Not loaded'),
++				np.hw_ready ? _('PPU Ready') : _('Not ready'))
++		])
++	]);
++}
++
++function renderNnpWoe(woe) {
++	var cards = woe.engines.map(function(eng) {
++		var badge = eng.started ? nnpBadge(_('Running'), 'success') :
++			eng.attached ? nnpBadge(_('Attached'), 'warning') : nnpBadge(_('Offline'), 'muted');
++		var label = E('div', { 'class': 'zx133-hw-pp-head' }, [
++			E('span', {}, 'WOE' + eng.id), badge
++		]);
++
++		return nnpDetailCard(label,
++			_('RX recycled %s · TX tokens freed %s').format(nnpCount(eng.rx_recycled), nnpCount(eng.tx_free)),
++			_('Ring %s · Port %s · Tokens %s').format(nnpCount(eng.ring), nnpCount(eng.vport), eng.token_range || '--'));
++	});
++
++	if (!cards.length)
++		cards.push(E('div', { 'class': 'zx133-hw-muted' }, _('No WOE band data')));
++
++	return E('div', { 'class': 'zx133-hw-pp-box' }, [
++		E('div', { 'class': 'zx133-hw-pp-head' }, [
++			E('span', { 'class': 'zx133-hw-pp-title' }, _('WOE v2 Wi-Fi Hardware Offload')),
++			E('span', { 'class': 'zx133-hw-muted zx133-hw-mono' },
++				_('DDR %s').format(woe.ddr_size == null ? '--' : formatBytes(woe.ddr_size)))
++		]),
++		E('div', { 'class': 'zx133-hw-pp-grid' }, cards)
++	]);
++}
++
++function renderLegacyNpKpi(np, prevNp, dtSec) {
++	var npRates = calcNpRates(prevNp, np, dtSec);
++	var npCores = Array.isArray(np.cores) ? np.cores : [];
++	var prevNpCoresMap = {};
++
++	if (prevNp && Array.isArray(prevNp.cores)) {
++		prevNp.cores.forEach(function(c) {
++			prevNpCoresMap[c.id] = c;
++		});
++	}
++
++	var npBadgeText = !np.available ? _('Unavailable') :
++		(np.enabled && np.spa_active ? _('SPA Active') :
++			(np.enabled && np.hw_ready ? _('PPU Ready') : _('Disabled')));
++	var npBadgeCls = !np.available ? 'zx133-hw-badge-muted' :
++		(np.enabled && np.spa_active ? 'zx133-hw-badge-primary' :
++			(np.enabled && np.hw_ready ? 'zx133-hw-badge-success' : 'zx133-hw-badge-warning'));
++	var npCap = np.flows_max || 2048;
++
++	var npCorePctSum = 0;
++	var npCorePctCnt = 0;
++	var npCoreRows = npCores.map(function(core, idx) {
++		var m = calcNpuCoreMetrics(prevNpCoresMap[core.id], core, dtSec, np.ppu_clk_mhz);
++		var barWidth = m.pct != null ? m.pct : 0;
++
++		if (m.pct != null) {
++			npCorePctSum += m.pct;
++			npCorePctCnt++;
++		}
++
++		return E('div', { 'class': 'zx133-hw-core-row zx133-hw-mono' }, [
++			E('span', { 'class': 'zx133-hw-core-label' }, 'NPU' + core.id),
++			E('div', { 'class': 'zx133-hw-track' }, [
++				E('div', {
++					'class': 'zx133-hw-fill ' + coreFillClass(barWidth, idx),
++					'style': 'width:' + barWidth + '%'
++				})
++			]),
++			E('span', { 'class': 'zx133-hw-core-pct' }, m.pct != null ? (m.pct + '%') : '--')
++		]);
++	});
++
++	var totalNpuPct = npCorePctCnt > 0 ? Math.round(npCorePctSum / npCorePctCnt) : null;
++	var npTopRightChildren = [
++		E('span', { 'class': 'zx133-hw-badge ' + npBadgeCls }, npBadgeText),
++		E('span', { 'class': 'zx133-hw-mono' },
++			totalNpuPct != null ? _('Total %d%%').format(totalNpuPct) : _('Sampling...'))
++	];
++
++	var npTotalFooter = !np.available ?
++		_('Check the NP debugfs interface.') :
++		_('Total ↓ %s · ↑ %s · LAN %s').format(
++			formatBytes(np.hw_bytes_dn || 0),
++			formatBytes(np.hw_bytes_up || 0),
++			formatBytes(np.hw_bytes_lan || 0)
++		);
++
++	var npBodyNodes = [];
++
++	if (npCoreRows.length > 0) {
++		npBodyNodes.push(E('div', { 'class': 'zx133-hw-core-grid' }, npCoreRows));
++	} else {
++		npBodyNodes.push(E('div', { 'class': 'zx133-hw-muted' }, _('No NPU core data')));
++	}
++
++	if (np.available) {
++		npBodyNodes.push(E('div', { 'class': 'zx133-hw-dir-row zx133-hw-mono' }, [
++			E('span', { 'class': 'zx133-hw-dir-item' },
++				_('%d / %d flows').format(np.flows_active || 0, npCap)),
++			E('span', { 'class': 'zx133-hw-dir-item' }, [
++				E('span', { 'class': 'zx133-hw-rx-label' }, '↓'),
++				E('strong', {}, formatMbps(npRates.dn)),
++				E('span', {}, '·'),
++				E('span', { 'class': 'zx133-hw-tx-label' }, '↑'),
++				E('strong', {}, formatMbps(npRates.up)),
++				E('span', {}, '·'),
++				E('span', { 'class': 'zx133-hw-lan-label' }, '⇄'),
++				E('strong', {}, formatMbps(npRates.lan))
++			])
++		]));
++	} else {
++		npBodyNodes.push(E('div', { 'class': 'zx133-hw-muted' }, '--'));
++	}
++
++	return E('div', { 'class': 'zx133-hw-card' }, [
++		E('div', { 'class': 'zx133-hw-card-top' }, [
++			E('span', {}, _('NPU Cores & Flow Offload')),
++			E('div', { 'class': 'zx133-hw-card-top-right' }, npTopRightChildren)
++		]),
++		E('div', { 'class': 'zx133-hw-kpi-val zx133-hw-mono' },
++			np.available ?
++				_('8× PPU @ %dMHz + 2× WOE v2').format(np.ppu_clk_mhz || 1000) :
++				_('Not detected'))
++	].concat(npBodyNodes).concat([
++		E('div', { 'class': 'zx133-hw-muted zx133-hw-mono' }, npTotalFooter)
++	]));
++}
++
+ function renderKpiSection(data, prev, dtSec) {
+ 	var cpu = data.cpu || {};
+ 	var cores = Array.isArray(cpu.cores) ? cpu.cores : [];
+@@ -440,104 +641,10 @@ function renderKpiSection(data, prev, dtSec) {
+ 		E('div', { 'class': 'zx133-hw-muted zx133-hw-mono' }, optFooter)
+ 	]);
+ 
+-	/* NP Hardware Offload & 8-Core NPU KPI card */
+ 	var np = data.np || {};
+-	var prevNp = prev ? (prev.np || null) : null;
+-	var npRates = calcNpRates(prevNp, np, dtSec);
+-	var npCores = Array.isArray(np.cores) ? np.cores : [];
+-	var prevNpCoresMap = {};
+-
+-	if (prevNp && Array.isArray(prevNp.cores)) {
+-		prevNp.cores.forEach(function(c) {
+-			prevNpCoresMap[c.id] = c;
+-		});
+-	}
+-
+-	var npBadgeText = !np.available ? _('Unavailable') :
+-		(np.enabled && np.spa_active ? _('SPA Active') :
+-			(np.enabled && np.hw_ready ? _('PPU Ready') : _('Disabled')));
+-	var npBadgeCls = !np.available ? 'zx133-hw-badge-muted' :
+-		(np.enabled && np.spa_active ? 'zx133-hw-badge-primary' :
+-			(np.enabled && np.hw_ready ? 'zx133-hw-badge-success' : 'zx133-hw-badge-warning'));
+-	var npCap = np.flows_max || 2048;
+-
+-	var npCorePctSum = 0;
+-	var npCorePctCnt = 0;
+-	var npCoreRows = npCores.map(function(core, idx) {
+-		var m = calcNpuCoreMetrics(prevNpCoresMap[core.id], core, dtSec, np.ppu_clk_mhz);
+-		var barWidth = m.pct != null ? m.pct : 0;
+-
+-		if (m.pct != null) {
+-			npCorePctSum += m.pct;
+-			npCorePctCnt++;
+-		}
+-
+-		return E('div', { 'class': 'zx133-hw-core-row zx133-hw-mono' }, [
+-			E('span', { 'class': 'zx133-hw-core-label' }, 'NPU' + core.id),
+-			E('div', { 'class': 'zx133-hw-track' }, [
+-				E('div', {
+-					'class': 'zx133-hw-fill ' + coreFillClass(barWidth, idx),
+-					'style': 'width:' + barWidth + '%'
+-				})
+-			]),
+-			E('span', { 'class': 'zx133-hw-core-pct' }, m.pct != null ? (m.pct + '%') : '--')
+-		]);
+-	});
+-
+-	var totalNpuPct = npCorePctCnt > 0 ? Math.round(npCorePctSum / npCorePctCnt) : null;
+-	var npTopRightChildren = [
+-		E('span', { 'class': 'zx133-hw-badge ' + npBadgeCls }, npBadgeText),
+-		E('span', { 'class': 'zx133-hw-mono' },
+-			totalNpuPct != null ? _('Total %d%%').format(totalNpuPct) : _('Sampling...'))
+-	];
+-
+-	var npTotalFooter = !np.available ?
+-		_('Requires debugfs zx279133-np') :
+-		_('Total ↓ %s · ↑ %s · LAN %s').format(
+-			formatBytes(np.hw_bytes_dn || 0),
+-			formatBytes(np.hw_bytes_up || 0),
+-			formatBytes(np.hw_bytes_lan || 0)
+-		);
+-
+-	var npBodyNodes = [];
+-
+-	if (npCoreRows.length > 0) {
+-		npBodyNodes.push(E('div', { 'class': 'zx133-hw-core-grid' }, npCoreRows));
+-	} else {
+-		npBodyNodes.push(E('div', { 'class': 'zx133-hw-muted' }, _('No NPU core data')));
+-	}
+-
+-	if (np.available) {
+-		npBodyNodes.push(E('div', { 'class': 'zx133-hw-dir-row zx133-hw-mono' }, [
+-			E('span', { 'class': 'zx133-hw-dir-item' },
+-				_('%d / %d flows').format(np.flows_active || 0, npCap)),
+-			E('span', { 'class': 'zx133-hw-dir-item' }, [
+-				E('span', { 'class': 'zx133-hw-rx-label' }, '↓'),
+-				E('strong', {}, formatMbps(npRates.dn)),
+-				E('span', {}, '·'),
+-				E('span', { 'class': 'zx133-hw-tx-label' }, '↑'),
+-				E('strong', {}, formatMbps(npRates.up)),
+-				E('span', {}, '·'),
+-				E('span', { 'class': 'zx133-hw-lan-label' }, '⇄'),
+-				E('strong', {}, formatMbps(npRates.lan))
+-			])
+-		]));
+-	} else {
+-		npBodyNodes.push(E('div', { 'class': 'zx133-hw-muted' }, '--'));
+-	}
+-
+-	var npCard = E('div', { 'class': 'zx133-hw-card' }, [
+-		E('div', { 'class': 'zx133-hw-card-top' }, [
+-			E('span', {}, _('NPU Cores & Flow Offload')),
+-			E('div', { 'class': 'zx133-hw-card-top-right' }, npTopRightChildren)
+-		]),
+-		E('div', { 'class': 'zx133-hw-kpi-val zx133-hw-mono' },
+-			np.available ?
+-				_('8× PPU @ %dMHz + 2× WOE v2').format(np.ppu_clk_mhz || 1000) :
+-				_('Not detected'))
+-	].concat(npBodyNodes).concat([
+-		E('div', { 'class': 'zx133-hw-muted zx133-hw-mono' }, npTotalFooter)
+-	]));
++	var prevNp = prev ? prev.np : null;
++	var npCard = np.source === 'nnp' ? renderNnpKpi(np, prevNp, dtSec) :
++		renderLegacyNpKpi(np, prevNp, dtSec);
+ 
+ 	/* Memory KPI card */
+ 	var mem = data.memory || {};
+@@ -680,7 +787,9 @@ function renderPortsAndNpSection(data, prev, dtSec) {
+ 	var npRates = calcNpRates(prevNp, np, dtSec);
+ 	var npBox;
+ 
+-	if (!np.available) {
++	if (np.source === 'nnp') {
++		npBox = renderNnpDetails(np);
++	} else if (!np.available) {
+ 		npBox = E('div', { 'class': 'zx133-hw-pp-box' }, [
+ 			E('div', { 'class': 'zx133-hw-pp-head' }, [
+ 				E('span', { 'class': 'zx133-hw-pp-title' },
+@@ -688,7 +797,7 @@ function renderPortsAndNpSection(data, prev, dtSec) {
+ 				E('span', { 'class': 'zx133-hw-badge zx133-hw-badge-muted' }, _('Unavailable'))
+ 			]),
+ 			E('div', { 'class': 'zx133-hw-muted' },
+-				_('Cannot read /sys/kernel/debug/zx279133-np/offload. Make sure debugfs is mounted and zx279132_eth is loaded.'))
++				_('No NP status. Check debugfs and the NNP driver.'))
+ 		]);
+ 	} else {
+ 		var npCap = np.flows_max || 2048;
+@@ -928,7 +1037,9 @@ function renderPortsAndNpSection(data, prev, dtSec) {
+ 
+ 	var woeBox;
+ 
+-	if (!woe.available) {
++	if (woe.source === 'zte_nnp_wed') {
++		woeBox = renderNnpWoe(woe);
++	} else if (!woe.available) {
+ 		woeBox = E('div', { 'class': 'zx133-hw-pp-box' }, [
+ 			E('div', { 'class': 'zx133-hw-pp-head' }, [
+ 				E('span', { 'class': 'zx133-hw-pp-title' },
+@@ -936,7 +1047,7 @@ function renderPortsAndNpSection(data, prev, dtSec) {
+ 				E('span', { 'class': 'zx133-hw-badge zx133-hw-badge-muted' }, _('Unavailable'))
+ 			]),
+ 			E('div', { 'class': 'zx133-hw-muted' },
+-				_('Cannot read /sys/kernel/debug/zx279133-np/woe.'))
++				_('No WOE status. Check debugfs and the WED driver.'))
+ 		]);
+ 	} else {
+ 		var ddrMib = woe.ddr_size ? Math.round(woe.ddr_size / (1024 * 1024)) : 0;
+@@ -979,7 +1090,8 @@ function renderPortsAndNpSection(data, prev, dtSec) {
+ 		E('div', { 'class': 'zx133-hw-panel-head' }, [
+ 			E('h3', {}, _('Physical Network Interfaces & NP Hardware Acceleration')),
+ 			E('span', { 'class': 'zx133-hw-muted zx133-hw-mono' },
+-				'ZX279133 NP (8× PPU + Chip_201 10GBASE-R→2.5G + 3× GEPHY + WOE v2)')
++				np.source === 'nnp' ? 'ZX279133 NNP' :
++					'ZX279133 NP (8× PPU + Chip_201 10GBASE-R→2.5G + 3× GEPHY + WOE v2)')
+ 		]),
+ 		E('div', { 'class': 'zx133-hw-panel-body' }, [
+ 			E('div', { 'class': 'zx133-hw-ports-grid' }, portCards),
+diff --git a/po/templates/zx279133-hw.pot b/po/templates/zx279133-hw.pot
+index 052a322..5807105 100644
+--- a/po/templates/zx279133-hw.pot
++++ b/po/templates/zx279133-hw.pot
+@@ -55,7 +55,7 @@ msgstr ""
+ msgid "Disabled"
+ msgstr ""
+ 
+-msgid "Requires debugfs zx279133-np"
++msgid "Check the NP debugfs interface."
+ msgstr ""
+ 
+ msgid "Total ↓ %s · ↑ %s · LAN %s"
+@@ -127,7 +127,7 @@ msgstr ""
+ msgid "NP Hardware Flow Offload (PPU Fast-L3 + SE_SMMU0 ERAM + SE_STAT + SPA)"
+ msgstr ""
+ 
+-msgid "Cannot read /sys/kernel/debug/zx279133-np/offload. Make sure debugfs is mounted and zx279132_eth is loaded."
++msgid "No NP status. Check debugfs and the NNP driver."
+ msgstr ""
+ 
+ msgid "Off"
+@@ -235,7 +235,7 @@ msgstr ""
+ msgid "WOE v2 Wi-Fi Hardware Offload (WOE0 2.4G + WOE1 5G + MT7916 WFDMA)"
+ msgstr ""
+ 
+-msgid "Cannot read /sys/kernel/debug/zx279133-np/woe."
++msgid "No WOE status. Check debugfs and the WED driver."
+ msgstr ""
+ 
+ msgid "WOE0 (2.4 GHz · Port 49 · QID 0x187)"
+@@ -255,3 +255,54 @@ msgstr ""
+ 
+ msgid "Physical Network Interfaces & NP Hardware Acceleration"
+ msgstr ""
++
++msgid "Not ready"
++msgstr ""
++
++msgid "%d PPU cores"
++msgstr ""
++
++msgid "Active flows: IPv4 %s · IPv6 %s"
++msgstr ""
++
++msgid "Enabled"
++msgstr ""
++
++msgid "NP Hardware Flow Offload"
++msgstr ""
++
++msgid "Active hardware flows"
++msgstr ""
++
++msgid "IPv4 %s · IPv6 %s"
++msgstr ""
++
++msgid "SMMU errors: %s"
++msgstr ""
++
++msgid "Packets %s · Groups %s · Errors %s"
++msgstr ""
++
++msgid "Loaded"
++msgstr ""
++
++msgid "Not loaded"
++msgstr ""
++
++msgid "Running"
++msgstr ""
++
++msgid "RX recycled %s · TX tokens freed %s"
++msgstr ""
++
++msgid "Ring %s · Port %s · Tokens %s"
++msgstr ""
++
++msgid "No WOE band data"
++msgstr ""
++
++msgid "WOE v2 Wi-Fi Hardware Offload"
++msgstr ""
++
++msgid "DDR %s"
++msgstr ""
+diff --git a/po/zh_Hans/zx279133-hw.po b/po/zh_Hans/zx279133-hw.po
+index bb24735..91d6e52 100644
+--- a/po/zh_Hans/zx279133-hw.po
++++ b/po/zh_Hans/zx279133-hw.po
+@@ -63,8 +63,8 @@ msgstr "PPU 就绪"
+ msgid "Disabled"
+ msgstr "已禁用"
+ 
+-msgid "Requires debugfs zx279133-np"
+-msgstr "需要 debugfs zx279133-np"
++msgid "Check the NP debugfs interface."
++msgstr "请检查 NP 的 debugfs 接口。"
+ 
+ msgid "Total ↓ %s · ↑ %s · LAN %s"
+ msgstr "累计 ↓ %s · ↑ %s · 内网 %s"
+@@ -135,8 +135,8 @@ msgstr "未检测到物理以太网或 PON 接口。"
+ msgid "NP Hardware Flow Offload (PPU Fast-L3 + SE_SMMU0 ERAM + SE_STAT + SPA)"
+ msgstr "NP 硬件流卸载加速（PPU Fast-L3 + SE_SMMU0 ERAM + SE_STAT + SPA）"
+ 
+-msgid "Cannot read /sys/kernel/debug/zx279133-np/offload. Make sure debugfs is mounted and zx279132_eth is loaded."
+-msgstr "无法读取 /sys/kernel/debug/zx279133-np/offload，请确认 debugfs 已挂载且 zx279132_eth 驱动已加载。"
++msgid "No NP status. Check debugfs and the NNP driver."
++msgstr "无法读取 NP 状态，请检查 debugfs 和 NNP 驱动。"
+ 
+ msgid "Off"
+ msgstr "关闭"
+@@ -243,8 +243,8 @@ msgstr "Token 释放 %s · 触发 %s"
+ msgid "WOE v2 Wi-Fi Hardware Offload (WOE0 2.4G + WOE1 5G + MT7916 WFDMA)"
+ msgstr "WOE v2 无线硬件加速（WOE0 2.4G + WOE1 5G + MT7916 WFDMA）"
+ 
+-msgid "Cannot read /sys/kernel/debug/zx279133-np/woe."
+-msgstr "无法读取 /sys/kernel/debug/zx279133-np/woe。"
++msgid "No WOE status. Check debugfs and the WED driver."
++msgstr "无法读取 WOE 状态，请检查 debugfs 和 WED 驱动。"
+ 
+ msgid "WOE0 (2.4 GHz · Port 49 · QID 0x187)"
+ msgstr "WOE0（2.4 GHz · 端口 49 · QID 0x187）"
+@@ -263,3 +263,54 @@ msgstr "TKPLA 配对 %s · 共享中断 %s · 失配 %s"
+ 
+ msgid "Physical Network Interfaces & NP Hardware Acceleration"
+ msgstr "物理网络接口与 NP 硬件加速引擎"
++
++msgid "Not ready"
++msgstr "未就绪"
++
++msgid "%d PPU cores"
++msgstr "%d 个 PPU 核心"
++
++msgid "Active flows: IPv4 %s · IPv6 %s"
++msgstr "活跃流：IPv4 %s · IPv6 %s"
++
++msgid "Enabled"
++msgstr "已启用"
++
++msgid "NP Hardware Flow Offload"
++msgstr "NP 硬件流卸载"
++
++msgid "Active hardware flows"
++msgstr "活跃硬件流"
++
++msgid "IPv4 %s · IPv6 %s"
++msgstr "IPv4 %s · IPv6 %s"
++
++msgid "SMMU errors: %s"
++msgstr "SMMU 错误：%s"
++
++msgid "Packets %s · Groups %s · Errors %s"
++msgstr "报文 %s · 统计组 %s · 错误 %s"
++
++msgid "Loaded"
++msgstr "已加载"
++
++msgid "Not loaded"
++msgstr "未加载"
++
++msgid "Running"
++msgstr "运行中"
++
++msgid "RX recycled %s · TX tokens freed %s"
++msgstr "RX 缓冲回收 %s · TX 令牌释放 %s"
++
++msgid "Ring %s · Port %s · Tokens %s"
++msgstr "环 %s · 端口 %s · 令牌 %s"
++
++msgid "No WOE band data"
++msgstr "无 WOE 频段数据"
++
++msgid "WOE v2 Wi-Fi Hardware Offload"
++msgstr "WOE v2 无线硬件加速"
++
++msgid "DDR %s"
++msgstr "DDR %s"
+diff --git a/root/usr/share/rpcd/ucode/zx279133-hw.uc b/root/usr/share/rpcd/ucode/zx279133-hw.uc
+index f78c181..9c63a4a 100644
+--- a/root/usr/share/rpcd/ucode/zx279133-hw.uc
++++ b/root/usr/share/rpcd/ucode/zx279133-hw.uc
+@@ -907,10 +907,117 @@ function read_woe() {
+ 	return woe;
+ }
+ 
++/* NNP and WED expose independent snapshots. Read only the status files. */
++function debug_fields(text) {
++	let fields = {};
++
++	for (let token in split(text || '', /\s+/)) {
++		let kv = match(token, /^(\w+)=(\S+)$/);
++		if (kv)
++			fields[kv[1]] = kv[2];
++	}
++
++	return fields;
++}
++
++function debug_decimal(value) {
++	return match(value || '', /^\d+$/) ? int(value) : null;
++}
++
++function read_zwrt_nnp() {
++	let status = debug_fields(read_text('/sys/kernel/debug/nnp/status'));
++	if (status.hw_ready !== '0' && status.hw_ready !== '1')
++		return null;
++
++	let flow = debug_fields(read_text('/sys/kernel/debug/nnp/ft_stats'));
++	let v4 = debug_decimal(flow.active_v4);
++	let v6_exact = debug_decimal(flow.active_v6_exact);
++	let v6_napt66 = debug_decimal(flow.active_v6_napt66);
++	let cores = [];
++
++	let raw = read_text('/sys/kernel/debug/nnp/me_stats');
++	let me;
++	try {
++		me = raw ? json(raw) : null;
++	} catch (e) {
++		me = null;
++	}
++
++	if (me?.schema === 'nnp-me-stats-v1' && type(me.me) === 'array') {
++		for (let core in me.me) {
++			if (type(core?.id) !== 'int' || type(core.in_sop) !== 'int')
++				continue;
++
++			push(cores, { id: core.id, in_pkts: core.in_sop });
++		}
++	}
++
++	return {
++		source: 'nnp',
++		available: true,
++		fw_loaded: status.fw_loaded === '1',
++		hw_ready: status.hw_ready === '1',
++		enabled: flow.enabled === '1' ? true : flow.enabled === '0' ? false : null,
++		flows_v4: v4,
++		flows_v6: v6_exact != null && v6_napt66 != null ? v6_exact + v6_napt66 : null,
++		stat_groups: debug_decimal(flow.stat_grp),
++		stat_pkts: debug_decimal(flow.stat_pkts),
++		stat_bytes: debug_decimal(flow.stat_bytes),
++		stat_errors: debug_decimal(flow.stat_err),
++		smmu_errors: debug_decimal(flow.smmu_err),
++		cores: cores,
++		port_hw_bytes: {}
++	};
++}
++
++function read_zwrt_woe() {
++	let raw = read_text('/sys/kernel/debug/zte_nnp_wed/status');
++	if (!raw)
++		return null;
++
++	let status = debug_fields(raw);
++	if (status.chip !== 'zx279133')
++		return null;
++
++	let engines = [];
++	for (let line in split(raw, '\n')) {
++		let band = match(line, /^band(\d+):\s+(.+)$/);
++		if (!band)
++			continue;
++
++		let fields = debug_fields(band[2]);
++		let id = int(band[1]);
++		let attached = fields.attached === '1';
++		let started = fields.started === '1';
++		if (id > 1 && !attached && !started)
++			continue;
++
++		let tokens = match(fields.tok || '', /^\[(\d+)\.\.(\d+)\]\((\d+)\)$/);
++		push(engines, {
++			id: id,
++			attached: attached,
++			started: started,
++			ring: debug_decimal(fields.ring),
++			vport: debug_decimal(fields.vport),
++			token_range: tokens && int(tokens[3]) > 0 ? tokens[1] + '..' + tokens[2] : null,
++			rx_recycled: debug_decimal(fields.rx_recycled),
++			tx_free: debug_decimal(fields.txfree)
++		});
++	}
++
++	return {
++		source: 'zte_nnp_wed',
++		available: true,
++		ddr_size: match(status.woe_ddr_bytes || '', /^0x[0-9a-fA-F]+$/) ?
++			int(status.woe_ddr_bytes, 16) : debug_decimal(status.woe_ddr_bytes),
++		engines: engines
++	};
++}
++
+ const methods = {
+ 	status: {
+ 		call: function() {
+-			let np = read_np();
++			let np = read_zwrt_nnp() || read_np();
+ 
+ 			return {
+ 				uptime: read_uptime(),
+@@ -918,7 +1025,7 @@ const methods = {
+ 				memory: read_memory(),
+ 				optical: read_optical(),
+ 				np: np,
+-				woe: read_woe(),
++				woe: read_zwrt_woe() || read_woe(),
+ 				ports: read_ports(np.port_hw_bytes, np)
+ 			};
+ 		}
