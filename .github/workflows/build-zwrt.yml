@@ -123,27 +123,8 @@ jobs:
           path: zwrt
           persist-credentials: false
 
-      - name: Checkout ZX279132 hardware status app
-        uses: actions/checkout@v6
-        with:
-          repository: czghzh/luci-app-zx279132-hw
-          ref: ad59e7c0946dde3a9905800195019b7cac5e3c0b # v1.1.0
-          path: zwrt/package/luci-app-zx279132-hw
-          persist-credentials: false
-
-      - name: Checkout ZX279133 hardware status app
-        uses: actions/checkout@v6
-        with:
-          repository: czghzh/luci-app-zx279133-hw
-          ref: 1632523ed5b696a8665c09dff5a134e886bf580a # v1.1.0
-          path: zwrt/package/luci-app-zx279133-hw
-          persist-credentials: false
-
-      - name: Prepare hardware status integration
-        run: |
-          git -C zwrt/package/luci-app-zx279133-hw apply ../../../patches/zx279133-hw-nnp-telemetry.patch
-          python3 scripts/adapt-hardware-status.py zwrt/package
-          git -C zwrt apply ../patches/per-device-manifests.patch
+      - name: Enable per-device manifests
+        run: git -C zwrt apply ../patches/per-device-manifests.patch
 
       - name: Restore compiler and download caches
         if: ${{ env.ENABLE_CCACHE == 'true' }}
@@ -173,7 +154,7 @@ jobs:
           if [[ "$ALL_KMODS" == true ]]; then
             echo 'CONFIG_ALL_KMODS=y' >> .config
           fi
-          grep -E '^CONFIG_.*=[ym]$|^CONFIG_TARGET_DEVICE_PACKAGES_.*=' .config \
+          grep -E '^CONFIG_.*=[ym]$' .config \
             > "$RUNNER_TEMP/zwrt-enabled.config"
           make defconfig
           while IFS= read -r option; do
@@ -226,22 +207,12 @@ jobs:
               exit 1
             fi
             manifest=${manifests[0]}
-            device_packages=$(sed -n "s/^CONFIG_TARGET_DEVICE_PACKAGES_zte_${SUBTARGET}_DEVICE_${profile}=\"\(.*\)\"$/\1/p" "$CONFIG_FILE")
-            if [[ -z "$device_packages" ]]; then
-              echo "::error::No hardware status packages configured for $profile"
-              exit 1
-            fi
-            read -r -a hardware_packages <<< "$device_packages"
-            for package in honk luci-app-honk "${hardware_packages[@]}"; do
+            for package in honk luci-app-honk; do
               if ! grep -q "^$package - " "$manifest"; then
                 echo "::error::$package is missing from $manifest"
                 exit 1
               fi
             done
-            if [[ $(grep -Ec '^luci-app-zx27913[23]-hw - ' "$manifest") != 1 ]]; then
-              echo "::error::Expected one hardware status app in $manifest"
-              exit 1
-            fi
           done
 
           mkdir -p release
